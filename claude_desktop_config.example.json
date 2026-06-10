@@ -1,8 +1,7 @@
 {
   "mcpServers": {
     "godot": {
-      "command": "npx",
-      "args": ["@lpenguin/godot-mcp"]
+      "url": "http://localhost:9080/mcp"
     }
   }
 }

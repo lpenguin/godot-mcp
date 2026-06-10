@@ -1,8 +1,0 @@
-src/
-tests/
-tsconfig.json
-jest.config.js
-*.test.ts
-.git
-.github
-node_modules
