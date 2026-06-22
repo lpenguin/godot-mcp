@@ -1,88 +1,72 @@
-# godot-mcp
+# Godot Plugin Installation
 
-A Godot 4 Editor Plugin that runs a native MCP (Model Context Protocol) server.
-Enable the plugin → the MCP server starts on `http://localhost:9080/mcp`.
-No Node.js, no bridge scripts, no subprocess.
-
-## How it works
-
-The plugin implements the [MCP Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports) directly in GDScript using Godot's `TCPServer`. Each JSON-RPC 2.0 request arrives as an HTTP POST and gets a JSON response — all handled inside the Godot Editor process.
-
-```
-Claude Desktop  ──[HTTP POST /mcp]──►  Godot Plugin (TCPServer on :9080)
-                                                │
-                                         Godot Editor APIs
-```
+This plugin provides a TCP bridge for the Model Context Protocol (MCP) server to generate and manage Godot ResourceUID strings. It intelligently caches UIDs for resource paths and reuses existing ones when available.
 
 ## Installation
 
-1. Copy `godot_plugin/addons/lpenguin-mcp-server/` into your Godot project's `addons/` directory
-2. Open the project in Godot 4
-3. Go to **Project → Project Settings → Plugins**
-4. Enable **MCP Server**
-5. The server starts automatically — you'll see `[godot-mcp] Listening on http://localhost:9080/mcp` in the output
+1. Copy this entire folder (`lpenguin-mcp-server`) to your Godot project's `addons/` directory:
+   ```
+   your_project/
+   └── addons/
+       └── lpenguin-mcp-server/
+           ├── plugin.cfg
+           └── mcp_bridge.gd
+   ```
 
-## Claude Desktop configuration
+2. Open your Godot project
 
-Add to your Claude Desktop config (`claude_desktop_config.json`):
+3. Go to **Project > Project Settings > Plugins**
 
+4. Find **MCP Bridge** in the list and enable it
+
+5. The TCP server will automatically start on port **8085**
+
+## Verification
+
+Check the Godot console for this message:
+```
+[MCP Bridge] TCP Server started on port 8085
+```
+
+## Configuration
+
+To change the port, edit `mcp_bridge.gd`:
+```gdscript
+var server_port: int = 8085  # Change this value
+```
+
+## Usage
+
+Once enabled, the plugin will accept TCP connections on port 8085 and respond to JSON commands:
+
+**Request:**
 ```json
 {
-  "mcpServers": {
-    "godot": {
-      "url": "http://localhost:9080/mcp"
-    }
+  "command": "get_path_uid",
+  "args": {
+    "path": "res://scenes/player.tscn"
   }
 }
 ```
 
-The `url` transport requires Claude Desktop 0.10 or newer.
-
-## Tools
-
-| Tool | Arguments | Description |
-|------|-----------|-------------|
-| `get_uid` | `path: string` | Get or generate a stable `uid://` ResourceUID for a resource path |
-| `rescan_filesystem` | — | Trigger an editor filesystem rescan |
-| `move_resource` | `from_path, to_path: string` | Move a resource file, handling `.import` and `.uid` sidecars |
-| `list_project_files` | `path: string`, `recursive?: bool` | List files and directories in the project |
-| `read_file` | `path: string` | Read the text contents of a file |
-| `write_file` | `path: string`, `content: string` | Write text content to a file (creates or overwrites) |
-
-## Testing
-
-Manually test with `curl` while Godot is open with the plugin enabled:
-
-```bash
-# Initialize
-curl -s -X POST http://localhost:9080/mcp \
-  -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}'
-
-# List tools
-curl -s -X POST http://localhost:9080/mcp \
-  -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
-
-# Generate a UID
-curl -s -X POST http://localhost:9080/mcp \
-  -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_uid","arguments":{"path":"res://scenes/player.tscn"}}}'
+**Response:**
+```json
+{
+  "status": "success",
+  "uid": "uid://dmbxm1qp5555x"
+}
 ```
 
-## Changing the port
+### How UIDs are Managed
 
-Edit `mcp_server.gd`:
+1. **First request for a path**: A new UID is generated and registered with Godot's ResourceUID system
+2. **Subsequent requests**: The cached UID is returned
+3. **Existing resources**: If the path already has a UID in Godot's system, it's reused
 
-```gdscript
-const MCP_PORT := 9080  # change this value
-```
+This ensures consistent UIDs across your project and prevents duplicate UID generation.
 
-## Requirements
+## Troubleshooting
 
-- Godot 4.x
-- Claude Desktop 0.10+ (for HTTP MCP transport support)
-
-## License
-
-MIT
+- **Port already in use**: Change `server_port` in `mcp_bridge.gd`
+- **Plugin not appearing**: Restart Godot Editor
+- **Connection refused from MCP server**: Ensure the plugin is enabled and Godot is running

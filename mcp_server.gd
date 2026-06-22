@@ -83,9 +83,10 @@ class ClientState:
 			+ "Content-Length: %d\r\n" % body_bytes.size()
 			+ "Access-Control-Allow-Origin: *\r\n"
 			+ "Access-Control-Allow-Methods: POST, OPTIONS\r\n"
-			+ "Access-Control-Allow-Headers: Content-Type, Accept\r\n"
+			+ "Access-Control-Allow-Headers: *\r\n"
 			+ "Connection: keep-alive\r\n\r\n"
 		)
+		print("[godot-mcp] Sending response: %d %s" % [status, body])
 		var out := PackedByteArray()
 		out.append_array(header_str.to_utf8_buffer())
 		out.append_array(body_bytes)
@@ -116,12 +117,14 @@ func _process(_delta: float) -> void:
 		return
 
 	while _server.is_connection_available():
+		print("[godot-mcp] New client connected")
 		_clients.append(ClientState.new(_server.take_connection()))
 
 	var i := 0
 	while i < _clients.size():
 		var client: ClientState = _clients[i]
 		if not client.is_alive():
+			print("[godot-mcp] Client disconnected")
 			_clients.remove_at(i)
 			continue
 		if client.peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
@@ -137,6 +140,7 @@ func _dispatch_http(client: ClientState, req: Dictionary) -> void:
 	var method: String = req["http_method"]
 	var path: String = req["path"]
 
+	print("[godot-mcp] Received request: %s %s" % [method, path])
 	if method == "OPTIONS":
 		client.send_response(200, "")
 		return
@@ -255,29 +259,6 @@ func _list_tools() -> Array:
 				},
 				"required": ["path"]
 			}
-		},
-		{
-			"name": "read_file",
-			"description": "Read the text contents of a file in the Godot project.",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"path": {"type": "string", "description": "File path, e.g. res://scripts/player.gd"}
-				},
-				"required": ["path"]
-			}
-		},
-		{
-			"name": "write_file",
-			"description": "Write text content to a file in the Godot project (creates or overwrites).",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"path": {"type": "string", "description": "File path, e.g. res://scripts/player.gd"},
-					"content": {"type": "string", "description": "Text content to write"}
-				},
-				"required": ["path", "content"]
-			}
 		}
 	]
 
@@ -304,8 +285,6 @@ func _run_tool(name: String, args: Dictionary) -> Dictionary:
 		"rescan_filesystem":  return _tool_rescan()
 		"move_resource":      return _tool_move_resource(args)
 		"list_project_files": return _tool_list_files(args)
-		"read_file":          return _tool_read_file(args)
-		"write_file":         return _tool_write_file(args)
 	return _err("Unknown tool: %s" % name)
 
 
@@ -343,17 +322,20 @@ func _tool_rescan() -> Dictionary:
 
 
 func _tool_move_resource(args: Dictionary) -> Dictionary:
-	var from_path = args.get("from_path")
-	var to_path = args.get("to_path")
+	var from_path_arg = args.get("from_path_arg")
+	var to_path_arg = args.get("to_path_arg")
 
-	if typeof(from_path) != TYPE_STRING or from_path.is_empty():
-		return _err("Missing required argument: from_path")
-	if typeof(to_path) != TYPE_STRING or to_path.is_empty():
-		return _err("Missing required argument: to_path")
-	if from_path == to_path:
+	if typeof(from_path_arg) != TYPE_STRING or from_path_arg.is_empty():
+		return _err("Missing required argument: from_path_arg")
+	if typeof(to_path_arg) != TYPE_STRING or to_path_arg.is_empty():
+		return _err("Missing required argument: to_path_arg")
+	if from_path_arg == to_path_arg:
 		return _err("Source and destination are the same")
-	if not FileAccess.file_exists(from_path):
-		return _err("Source file does not exist: " + from_path)
+	if not FileAccess.file_exists(from_path_arg):
+		return _err("Source file does not exist: " + from_path_arg)
+
+	var from_path := from_path_arg as String
+	var to_path := to_path_arg as String
 
 	var dir := DirAccess.open("res://")
 	if dir == null:
@@ -413,33 +395,3 @@ func _collect_files(path: String, result: Array[String], recursive: bool) -> voi
 		entry = dir.get_next()
 	dir.list_dir_end()
 
-
-func _tool_read_file(args: Dictionary) -> Dictionary:
-	var path = args.get("path")
-	if typeof(path) != TYPE_STRING or path.is_empty():
-		return _err("Missing required argument: path")
-	if not FileAccess.file_exists(path):
-		return _err("File does not exist: " + path)
-	return _ok(FileAccess.get_file_as_string(path))
-
-
-func _tool_write_file(args: Dictionary) -> Dictionary:
-	var path = args.get("path")
-	var content = args.get("content")
-	if typeof(path) != TYPE_STRING or path.is_empty():
-		return _err("Missing required argument: path")
-	if typeof(content) != TYPE_STRING:
-		return _err("Missing required argument: content")
-
-	var dest_dir := path.get_base_dir()
-	if not DirAccess.dir_exists_absolute(dest_dir):
-		DirAccess.make_dir_recursive_absolute(dest_dir)
-
-	var file := FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		return _err("Failed to open file for writing: " + path)
-
-	file.store_string(content)
-	file.close()
-	EditorInterface.get_resource_filesystem().scan()
-	return _ok("Written: " + path)
